@@ -1,0 +1,6 @@
+{
+  "name": "Amigo Invisible",
+  "description": "Organizá tu sorteo de Amigo Invisible de Navidad, generá links secretos para cada participante y envialos por WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
