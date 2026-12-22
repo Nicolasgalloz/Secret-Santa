@@ -3,6 +3,7 @@ import type {
   DrawRecord,
   EventDetails,
   ExclusionPair,
+  ForcedAssignment,
   GroupRevealPayload,
   Participant,
   PersonalRevealPayload,
@@ -147,11 +148,14 @@ export function decodeGroupToken(token: string): GroupRevealPayload | null {
 export function generateAssignments(
   participants: Participant[],
   exclusions: ExclusionPair[],
-  event: EventDetails
+  event: EventDetails,
+  forcedAssignments: ForcedAssignment[] = []
 ): { draw?: DrawRecord; error?: string } {
   if (participants.length < 3) {
     return { error: 'Necesitás al menos 3 participantes para hacer el sorteo.' };
   }
+
+  const byId = new Map(participants.map((p) => [p.id, p]));
 
   // Build forbidden set: "giverId->receiverId"
   const forbidden = new Set<string>();
@@ -159,33 +163,70 @@ export function generateAssignments(
     forbidden.add(`${p.id}->${p.id}`);
   }
   for (const ex of exclusions) {
+    if (!byId.has(ex.fromId) || !byId.has(ex.toId)) continue;
     forbidden.add(`${ex.fromId}->${ex.toId}`);
     if (ex.bidirectional) {
       forbidden.add(`${ex.toId}->${ex.fromId}`);
     }
   }
 
+  // Validate and pre-assign forced assignments ("le toca sí o sí")
+  const matched = new Map<string, Participant>();
+  const usedReceivers = new Set<string>();
+
+  for (const forced of forcedAssignments) {
+    const giver = byId.get(forced.fromId);
+    const receiver = byId.get(forced.toId);
+    if (!giver || !receiver) continue;
+
+    if (giver.id === receiver.id) {
+      return {
+        error: `No podés asignar a ${giver.name} consigo mismo/a.`,
+      };
+    }
+    if (matched.has(giver.id)) {
+      return {
+        error: `${giver.name} tiene más de una asignación fija configurada.`,
+      };
+    }
+    if (usedReceivers.has(receiver.id)) {
+      return {
+        error: `${receiver.name} fue asignado/a como destino fijo a más de una persona.`,
+      };
+    }
+    if (forbidden.has(`${giver.id}->${receiver.id}`)) {
+      return {
+        error: `Conflicto: ${giver.name} tiene una asignación fija hacia ${receiver.name}, pero también está restringido.`,
+      };
+    }
+
+    matched.set(giver.id, receiver);
+    usedReceivers.add(receiver.id);
+  }
+
+  const remainingGivers = participants.filter((p) => !matched.has(p.id));
+  const remainingReceivers = participants.filter((p) => !usedReceivers.has(p.id));
+
   // Build candidate map sorted by most-constrained giver first for fast backtracking
   const candidatesByGiver = new Map<string, Participant[]>();
-  for (const giver of participants) {
-    const allowed = participants.filter((rec) => !forbidden.has(`${giver.id}->${rec.id}`));
+  for (const giver of remainingGivers) {
+    const allowed = remainingReceivers.filter(
+      (rec) => !forbidden.has(`${giver.id}->${rec.id}`)
+    );
     if (allowed.length === 0) {
       return {
-        error: `${giver.name} no tiene a nadie disponible para regalar por las restricciones actuales. Revisá las restricciones.`,
+        error: `${giver.name} no tiene a nadie disponible para regalar por las reglas actuales. Revisá las condiciones.`,
       };
     }
     candidatesByGiver.set(giver.id, shuffleArray(allowed));
   }
 
-  const orderedGivers = [...participants].sort((a, b) => {
+  const orderedGivers = [...remainingGivers].sort((a, b) => {
     const lenA = candidatesByGiver.get(a.id)?.length ?? 0;
     const lenB = candidatesByGiver.get(b.id)?.length ?? 0;
     if (lenA !== lenB) return lenA - lenB;
     return getRandomInt(3) - 1;
   });
-
-  const usedReceivers = new Set<string>();
-  const matched = new Map<string, Participant>();
 
   function backtrack(index: number): boolean {
     if (index === orderedGivers.length) return true;
@@ -209,7 +250,7 @@ export function generateAssignments(
   if (!solved) {
     return {
       error:
-        'No se encontró una combinación posible con esas restricciones. Probá quitar alguna restricción o sumar más participantes.',
+        'No se encontró una combinación posible con esas condiciones. Probá quitar alguna restricción o asignación fija.',
     };
   }
 

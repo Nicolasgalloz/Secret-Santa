@@ -10,7 +10,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { EventDetails, ExclusionPair, Participant } from '../types/secretSanta';
+import type {
+  EventDetails,
+  ExclusionPair,
+  ForcedAssignment,
+  Participant,
+} from '../types/secretSanta';
 import { ResilientImage } from './ResilientImage';
 
 const HERO_ENVELOPE_IMAGE = '/src/assets/images/christmas_envelope_hero_1797626106367.jpg';
@@ -20,10 +25,12 @@ const SAMPLE_NAMES = ['Sofía', 'Mateo', 'Valentina', 'Lucas', 'Camila', 'Tomás
 interface OrganizerSetupProps {
   participants: Participant[];
   exclusions: ExclusionPair[];
+  forcedAssignments: ForcedAssignment[];
   event: EventDetails;
   errorMessage: string | null;
   onParticipantsChange: (next: Participant[]) => void;
   onExclusionsChange: (next: ExclusionPair[]) => void;
+  onForcedAssignmentsChange: (next: ForcedAssignment[]) => void;
   onEventChange: (next: EventDetails) => void;
   onRunDraw: () => void;
   onPreviewDemo: () => void;
@@ -32,10 +39,12 @@ interface OrganizerSetupProps {
 export function OrganizerSetup({
   participants,
   exclusions,
+  forcedAssignments,
   event,
   errorMessage,
   onParticipantsChange,
   onExclusionsChange,
+  onForcedAssignmentsChange,
   onEventChange,
   onRunDraw,
   onPreviewDemo,
@@ -44,9 +53,12 @@ export function OrganizerSetup({
   const [phoneInput, setPhoneInput] = useState('');
   const [showPhoneField, setShowPhoneField] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [showExclusions, setShowExclusions] = useState(false);
+  const [showRules, setShowRules] = useState(false);
   const [exFrom, setExFrom] = useState('');
   const [exTo, setExTo] = useState('');
+  const [exBidirectional, setExBidirectional] = useState(false);
+  const [forcedFrom, setForcedFrom] = useState('');
+  const [forcedTo, setForcedTo] = useState('');
   const [inputHint, setInputHint] = useState<string | null>(null);
 
   function addParticipantsFromInput(rawName: string, rawPhone?: string) {
@@ -107,6 +119,9 @@ export function OrganizerSetup({
   function handleRemoveParticipant(id: string) {
     onParticipantsChange(participants.filter((p) => p.id !== id));
     onExclusionsChange(exclusions.filter((ex) => ex.fromId !== id && ex.toId !== id));
+    onForcedAssignmentsChange(
+      forcedAssignments.filter((f) => f.fromId !== id && f.toId !== id)
+    );
   }
 
   function handleUpdatePhone(id: string, phone: string) {
@@ -144,7 +159,7 @@ export function OrganizerSetup({
         id: `ex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         fromId: exFrom,
         toId: exTo,
-        bidirectional: true,
+        bidirectional: exBidirectional,
       },
     ]);
     setExFrom('');
@@ -153,6 +168,27 @@ export function OrganizerSetup({
 
   function handleRemoveExclusion(id: string) {
     onExclusionsChange(exclusions.filter((ex) => ex.id !== id));
+  }
+
+  function handleAddForced() {
+    if (!forcedFrom || !forcedTo || forcedFrom === forcedTo) return;
+    const filtered = forcedAssignments.filter(
+      (f) => f.fromId !== forcedFrom && f.toId !== forcedTo
+    );
+    onForcedAssignmentsChange([
+      ...filtered,
+      {
+        id: `force_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        fromId: forcedFrom,
+        toId: forcedTo,
+      },
+    ]);
+    setForcedFrom('');
+    setForcedTo('');
+  }
+
+  function handleRemoveForced(id: string) {
+    onForcedAssignmentsChange(forcedAssignments.filter((f) => f.id !== id));
   }
 
   const nameById = new Map(participants.map((p) => [p.id, p.name]));
@@ -396,95 +432,213 @@ export function OrganizerSetup({
               )}
             </div>
 
-            {/* Optional Expandable: Pair Exclusions */}
-            {participants.length >= 4 && (
+            {/* Optional Expandable: Rules (Forced & Exclusions) */}
+            {participants.length >= 3 && (
               <div className="border-t border-[#EEF1EE] pt-4">
                 <button
                   type="button"
-                  onClick={() => setShowExclusions((prev) => !prev)}
-                  aria-expanded={showExclusions}
+                  onClick={() => setShowRules((prev) => !prev)}
+                  aria-expanded={showRules}
                   className="flex min-h-[44px] w-full items-center justify-between text-left text-sm font-semibold text-[#13221B] hover:text-[#164E32] cursor-pointer"
                 >
                   <span>
-                    Evitar que ciertas personas se toquen (ej. parejas)
-                    {exclusions.length > 0 ? ` · ${exclusions.length}` : ''}
+                    Condiciones del sorteo (fijas y restricciones)
+                    {forcedAssignments.length + exclusions.length > 0
+                      ? ` · ${forcedAssignments.length + exclusions.length} activas`
+                      : ''}
                   </span>
-                  {showExclusions ? (
+                  {showRules ? (
                     <ChevronUp className="h-4 w-4 text-[#52665B]" aria-hidden="true" />
                   ) : (
                     <ChevronDown className="h-4 w-4 text-[#52665B]" aria-hidden="true" />
                   )}
                 </button>
 
-                {showExclusions && (
-                  <div className="mt-3 space-y-3">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <select
-                        value={exFrom}
-                        onChange={(e) => setExFrom(e.target.value)}
-                        aria-label="Primera persona de la restricción"
-                        className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
-                      >
-                        <option value="">Elegir persona...</option>
-                        {participants.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                {showRules && (
+                  <div className="mt-4 space-y-6">
+                    {/* Sub-section 1: Forced Assignments ("sí o sí") */}
+                    <div className="space-y-3">
+                      <div>
+                        <h3 className="text-xs font-semibold text-[#13221B]">
+                          Asignaciones fijas (le toca sí o sí)
+                        </h3>
+                        <p className="text-xs text-[#52665B]">
+                          Garantiza que una persona le regale obligatoriamente a otra.
+                        </p>
+                      </div>
 
-                      <span className="text-center text-xs font-medium text-[#52665B]">
-                        no se regala con
-                      </span>
-
-                      <select
-                        value={exTo}
-                        onChange={(e) => setExTo(e.target.value)}
-                        aria-label="Segunda persona de la restricción"
-                        className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
-                      >
-                        <option value="">Elegir persona...</option>
-                        {participants
-                          .filter((p) => p.id !== exFrom)
-                          .map((p) => (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <select
+                          value={forcedFrom}
+                          onChange={(e) => setForcedFrom(e.target.value)}
+                          aria-label="Persona que regala (asignación fija)"
+                          className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
+                        >
+                          <option value="">A quién...</option>
+                          {participants.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
                             </option>
                           ))}
-                      </select>
+                        </select>
 
-                      <button
-                        type="button"
-                        onClick={handleAddExclusion}
-                        disabled={!exFrom || !exTo || exFrom === exTo}
-                        className="h-11 rounded-xl border border-[#D4DCD6] bg-white px-4 text-sm font-medium text-[#13221B] hover:bg-[#F8F9F7] disabled:opacity-45 whitespace-nowrap cursor-pointer"
-                      >
-                        Agregar
-                      </button>
+                        <span className="text-center text-xs font-medium text-[#52665B] whitespace-nowrap">
+                          le toca sí o sí
+                        </span>
+
+                        <select
+                          value={forcedTo}
+                          onChange={(e) => setForcedTo(e.target.value)}
+                          aria-label="Persona que recibe (asignación fija)"
+                          className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
+                        >
+                          <option value="">Elegir persona...</option>
+                          {participants
+                            .filter((p) => p.id !== forcedFrom)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={handleAddForced}
+                          disabled={!forcedFrom || !forcedTo || forcedFrom === forcedTo}
+                          className="h-11 rounded-xl border border-[#D4DCD6] bg-white px-4 text-sm font-medium text-[#13221B] hover:bg-[#F8F9F7] disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                        >
+                          Agregar
+                        </button>
+                      </div>
+
+                      {forcedAssignments.length > 0 && (
+                        <ul className="divide-y divide-[#EEF1EE] border-t border-[#EEF1EE]">
+                          {forcedAssignments.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex items-center justify-between py-2 text-sm text-[#13221B]"
+                            >
+                              <span>
+                                A <strong>{nameById.get(item.fromId)}</strong> le toca sí o sí{' '}
+                                <strong className="text-[#164E32]">{nameById.get(item.toId)}</strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveForced(item.id)}
+                                aria-label="Quitar asignación fija"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#7A8C82] hover:text-[#A61C1C] cursor-pointer"
+                              >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
 
-                    {exclusions.length > 0 && (
-                      <ul className="divide-y divide-[#EEF1EE] border-t border-[#EEF1EE]">
-                        {exclusions.map((ex) => (
-                          <li
-                            key={ex.id}
-                            className="flex items-center justify-between py-2 text-sm text-[#13221B]"
-                          >
-                            <span>
-                              {nameById.get(ex.fromId)} ↔ {nameById.get(ex.toId)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveExclusion(ex.id)}
-                              aria-label="Quitar restricción"
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#7A8C82] hover:text-[#A61C1C] cursor-pointer"
+                    {/* Sub-section 2: Exclusions ("no le puede tocar") */}
+                    <div className="space-y-3 border-t border-[#EEF1EE] pt-4">
+                      <div>
+                        <h3 className="text-xs font-semibold text-[#13221B]">
+                          Restricciones (no le puede tocar)
+                        </h3>
+                        <p className="text-xs text-[#52665B]">
+                          Evitá que una persona saque a otra en el sorteo.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <select
+                          value={exFrom}
+                          onChange={(e) => setExFrom(e.target.value)}
+                          aria-label="Primera persona de la restricción"
+                          className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
+                        >
+                          <option value="">A quién...</option>
+                          {participants.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <span className="text-center text-xs font-medium text-[#52665B] whitespace-nowrap">
+                          no le puede tocar
+                        </span>
+
+                        <select
+                          value={exTo}
+                          onChange={(e) => setExTo(e.target.value)}
+                          aria-label="Segunda persona de la restricción"
+                          className="h-11 flex-1 rounded-xl border border-[#D4DCD6] bg-[#F8F9F7] px-3 text-sm text-[#13221B] focus:border-[#164E32] focus:bg-white focus:outline-none"
+                        >
+                          <option value="">Elegir persona...</option>
+                          {participants
+                            .filter((p) => p.id !== exFrom)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={handleAddExclusion}
+                          disabled={!exFrom || !exTo || exFrom === exTo}
+                          className="h-11 rounded-xl border border-[#D4DCD6] bg-white px-4 text-sm font-medium text-[#13221B] hover:bg-[#F8F9F7] disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                        >
+                          Agregar
+                        </button>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs text-[#52665B] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={exBidirectional}
+                          onChange={(e) => setExBidirectional(e.target.checked)}
+                          className="h-4 w-4 rounded border-[#D4DCD6] accent-[#164E32]"
+                        />
+                        <span>Aplicar en ambos sentidos (ninguno de los dos se toca)</span>
+                      </label>
+
+                      {exclusions.length > 0 && (
+                        <ul className="divide-y divide-[#EEF1EE] border-t border-[#EEF1EE]">
+                          {exclusions.map((ex) => (
+                            <li
+                              key={ex.id}
+                              className="flex items-center justify-between py-2 text-sm text-[#13221B]"
                             >
-                              <X className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                              <span>
+                                {ex.bidirectional ? (
+                                  <>
+                                    <strong>{nameById.get(ex.fromId)}</strong> ↔{' '}
+                                    <strong>{nameById.get(ex.toId)}</strong> (no se regalan entre
+                                    sí)
+                                  </>
+                                ) : (
+                                  <>
+                                    A <strong>{nameById.get(ex.fromId)}</strong> no le toca{' '}
+                                    <strong className="text-[#A61C1C]">
+                                      {nameById.get(ex.toId)}
+                                    </strong>
+                                  </>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveExclusion(ex.id)}
+                                aria-label="Quitar restricción"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#7A8C82] hover:text-[#A61C1C] cursor-pointer"
+                              >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

@@ -296,19 +296,6 @@ export function RevealView({ mode, onCreateOwn, onExitDemo }: RevealViewProps) {
           )}
         </div>
       </div>
-
-      {/* Subtle Footer CTA for Participants */}
-      {!(mode.kind === 'personal' && mode.isDemo) && (
-        <div className="text-center pt-2">
-          <button
-            type="button"
-            onClick={onCreateOwn}
-            className="text-sm font-medium text-[#52665B] hover:text-[#13221B] hover:underline underline-offset-4 cursor-pointer"
-          >
-            ¿Querés organizar tu propio sorteo de Navidad? Creá tu Amigo Invisible
-          </button>
-        </div>
-      )}
     </div>
   );
 }

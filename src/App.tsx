@@ -3,7 +3,13 @@ import { DrawResults } from './components/DrawResults';
 import { OrganizerSetup } from './components/OrganizerSetup';
 import { RevealView, type RevealMode } from './components/RevealView';
 import { TopBar } from './components/TopBar';
-import type { DrawRecord, EventDetails, ExclusionPair, Participant } from './types/secretSanta';
+import type {
+  DrawRecord,
+  EventDetails,
+  ExclusionPair,
+  ForcedAssignment,
+  Participant,
+} from './types/secretSanta';
 import {
   decodeGroupToken,
   decodePersonalToken,
@@ -11,15 +17,39 @@ import {
   playShuffleTone,
 } from './utils/secretSanta';
 
-const STORAGE_KEY_STATE = 'amigo_invisible_organizer_v1';
+const STORAGE_KEY_STATE = 'amigo_invisible_organizer_v2';
+const LEGACY_STORAGE_KEY = 'amigo_invisible_organizer_v1';
 
 interface SavedOrganizerState {
   participants: Participant[];
   exclusions: ExclusionPair[];
+  forcedAssignments: ForcedAssignment[];
   event: EventDetails;
   activeDraw: DrawRecord | null;
   customBaseUrl?: string;
 }
+
+const DEFAULT_PARTICIPANTS: Participant[] = [
+  { id: 'p_luky', name: 'Luky' },
+  { id: 'p_jime', name: 'Jime' },
+  { id: 'p_hugo', name: 'Hugo' },
+  { id: 'p_victor', name: 'Victor' },
+  { id: 'p_rodolfo', name: 'Rodolfo' },
+  { id: 'p_flori', name: 'Flori' },
+  { id: 'p_maga', name: 'Maga' },
+  { id: 'p_nico', name: 'Nico' },
+  { id: 'p_guille', name: 'Guille' },
+];
+
+const DEFAULT_FORCED_ASSIGNMENTS: ForcedAssignment[] = [
+  { id: 'force_guille_jime', fromId: 'p_guille', toId: 'p_jime' },
+  { id: 'force_luky_guille', fromId: 'p_luky', toId: 'p_guille' },
+];
+
+const DEFAULT_EXCLUSIONS: ExclusionPair[] = [
+  { id: 'ex_victor_luky', fromId: 'p_victor', toId: 'p_luky', bidirectional: false },
+  { id: 'ex_victor_maga', fromId: 'p_victor', toId: 'p_maga', bidirectional: false },
+];
 
 const DEFAULT_EVENT: EventDetails = {
   title: 'Navidad en familia',
@@ -47,30 +77,48 @@ function readUrlRevealMode(): RevealMode | null {
   return null;
 }
 
+function loadLegacyCustomUrl(): string {
+  try {
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!legacy) return '';
+    const parsed = JSON.parse(legacy) as { customBaseUrl?: string };
+    return typeof parsed.customBaseUrl === 'string' ? parsed.customBaseUrl : '';
+  } catch {
+    return '';
+  }
+}
+
 function loadSavedState(): SavedOrganizerState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_STATE);
     if (!raw) {
       return {
-        participants: [],
-        exclusions: [],
+        participants: DEFAULT_PARTICIPANTS,
+        exclusions: DEFAULT_EXCLUSIONS,
+        forcedAssignments: DEFAULT_FORCED_ASSIGNMENTS,
         event: DEFAULT_EVENT,
         activeDraw: null,
-        customBaseUrl: '',
+        customBaseUrl: loadLegacyCustomUrl(),
       };
     }
     const parsed = JSON.parse(raw) as Partial<SavedOrganizerState>;
     return {
-      participants: Array.isArray(parsed.participants) ? parsed.participants : [],
-      exclusions: Array.isArray(parsed.exclusions) ? parsed.exclusions : [],
+      participants: Array.isArray(parsed.participants)
+        ? parsed.participants
+        : DEFAULT_PARTICIPANTS,
+      exclusions: Array.isArray(parsed.exclusions) ? parsed.exclusions : DEFAULT_EXCLUSIONS,
+      forcedAssignments: Array.isArray(parsed.forcedAssignments)
+        ? parsed.forcedAssignments
+        : DEFAULT_FORCED_ASSIGNMENTS,
       event: parsed.event ? { ...DEFAULT_EVENT, ...parsed.event } : DEFAULT_EVENT,
       activeDraw: parsed.activeDraw ?? null,
       customBaseUrl: typeof parsed.customBaseUrl === 'string' ? parsed.customBaseUrl : '',
     };
   } catch {
     return {
-      participants: [],
-      exclusions: [],
+      participants: DEFAULT_PARTICIPANTS,
+      exclusions: DEFAULT_EXCLUSIONS,
+      forcedAssignments: DEFAULT_FORCED_ASSIGNMENTS,
       event: DEFAULT_EVENT,
       activeDraw: null,
       customBaseUrl: '',
@@ -85,6 +133,9 @@ export default function App() {
   const initial = loadSavedState();
   const [participants, setParticipants] = useState<Participant[]>(initial.participants);
   const [exclusions, setExclusions] = useState<ExclusionPair[]>(initial.exclusions);
+  const [forcedAssignments, setForcedAssignments] = useState<ForcedAssignment[]>(
+    initial.forcedAssignments
+  );
   const [event, setEvent] = useState<EventDetails>(initial.event);
   const [activeDraw, setActiveDraw] = useState<DrawRecord | null>(initial.activeDraw);
   const [customBaseUrl, setCustomBaseUrl] = useState<string>(initial.customBaseUrl ?? '');
@@ -95,6 +146,7 @@ export default function App() {
       const toSave: SavedOrganizerState = {
         participants,
         exclusions,
+        forcedAssignments,
         event,
         activeDraw,
         customBaseUrl,
@@ -103,7 +155,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [participants, exclusions, event, activeDraw, customBaseUrl]);
+  }, [participants, exclusions, forcedAssignments, event, activeDraw, customBaseUrl]);
 
   useEffect(() => {
     function handleNavigationChange() {
@@ -128,7 +180,7 @@ export default function App() {
 
   function handleRunDraw() {
     setDrawError(null);
-    const result = generateAssignments(participants, exclusions, event);
+    const result = generateAssignments(participants, exclusions, event, forcedAssignments);
     if (result.error || !result.draw) {
       setDrawError(result.error ?? 'No se pudo realizar el sorteo.');
       return;
@@ -192,6 +244,7 @@ export default function App() {
       <TopBar
         hasDraw={activeDraw !== null}
         isRevealMode={isRevealMode}
+        isDemoReveal={urlReveal === null && demoPreviewOpen}
         onGoHome={clearUrlToHome}
         onPreviewDemo={() => {
           setDemoPreviewOpen(true);
@@ -230,6 +283,7 @@ export default function App() {
           <OrganizerSetup
             participants={participants}
             exclusions={exclusions}
+            forcedAssignments={forcedAssignments}
             event={event}
             errorMessage={drawError}
             onParticipantsChange={(next) => {
@@ -238,6 +292,10 @@ export default function App() {
             }}
             onExclusionsChange={(next) => {
               setExclusions(next);
+              if (drawError) setDrawError(null);
+            }}
+            onForcedAssignmentsChange={(next) => {
+              setForcedAssignments(next);
               if (drawError) setDrawError(null);
             }}
             onEventChange={setEvent}

@@ -11,6 +11,12 @@ export interface ExclusionPair {
   bidirectional: boolean;
 }
 
+export interface ForcedAssignment {
+  id: string;
+  fromId: string;
+  toId: string;
+}
+
 export interface EventDetails {
   title: string;
   budget: string;
